@@ -11,6 +11,7 @@ import {
   createRng,
   drawOfferTeams,
   evaluateRoster,
+  formatShareableRecap,
   generateTournament,
   getValidPicksForManager,
 } from '../src/shared/engine.js';
@@ -125,17 +126,19 @@ function testTournamentSimulation() {
     hasLockedRound: false,
   }));
 
-  const bracket = generateTournament(managers, 'worlds_bracket', 'all', rng);
-  assert.equal(bracket.competitors.length, 8);
-  assert.equal(bracket.matches.length, 7);
+  const bracket = generateTournament(managers, 'friends_knockout', 'all', rng);
+  assert.equal(bracket.competitors.length, 4);
+  assert.equal(bracket.competitors.every((c) => !c.isBossTeam), true);
+  assert.equal(bracket.matches.length, 4); // 2 SF + 3rd Place + GF
   assert.ok(bracket.championId);
   assert.ok(bracket.tournamentMvp.player.name);
 
   const rr = generateTournament(managers, 'round_robin', 'all', rng);
   assert.equal(rr.competitors.length, 4);
+  assert.equal(rr.competitors.every((c) => !c.isBossTeam), true);
   assert.equal(rr.matches.length, 9); // 6 group Bo1 + 2 SF + 1 GF
   assert.equal(rr.standings?.length, 4);
-  console.log('✓ Tournament simulation (Worlds Bracket & Round Robin) passed');
+  console.log('✓ Friends-only tournament simulation (Friends League & Direct Playoffs) passed');
 }
 
 function emitAck<T>(socket: Socket, event: string, payload?: unknown): Promise<T> {
@@ -183,12 +186,36 @@ async function testFourPlayerMultiplayerFlow() {
     const roomCode = createRes.roomCode;
 
     for (let i = 1; i < 4; i++) {
-      const joinRes = await emitAck<{ ok: boolean; playerId: string }>(
-        clients[i],
-        'room:join',
-        { roomCode, playerName: `Friend${i + 1}` }
-      );
+      const joinRes = await emitAck<{
+        ok: boolean;
+        playerId: string;
+        token: string;
+      }>(clients[i], 'room:join', { roomCode, playerName: `Friend${i + 1}` });
       assert.equal(joinRes.ok, true);
+
+      // Reconnect with token + different fallback name should preserve original username
+      if (i === 1) {
+        const reconnectRes = await emitAck<{
+          ok: boolean;
+          state: RoomState;
+        }>(clients[1], 'room:join', {
+          roomCode,
+          playerName: 'ShouldNotOverwrite',
+          token: joinRes.token,
+        });
+        assert.equal(reconnectRes.ok, true);
+        assert.equal(reconnectRes.state.managers[1].name, 'Friend2');
+
+        // Explicit lobby rename updates username cleanly
+        const renameRes = await emitAck<{ ok: boolean }>(clients[1], 'room:rename', {
+          playerName: 'RenamedFriend2',
+        });
+        assert.equal(renameRes.ok, true);
+        const revertRes = await emitAck<{ ok: boolean }>(clients[1], 'room:rename', {
+          playerName: 'Friend2',
+        });
+        assert.equal(revertRes.ok, true);
+      }
     }
 
     // Wait briefly for state sync
@@ -247,8 +274,16 @@ async function testFourPlayerMultiplayerFlow() {
 
     await emitAck(clients[0], 'tournament:advance', { action: 'finish_all' });
     await new Promise((r) => setTimeout(r, 50));
-    assert.equal(latestStates.get(0)?.phase, 'podium');
-    assert.ok(latestStates.get(0)?.tournament?.championId);
+    const podiumState = latestStates.get(0)!;
+    assert.equal(podiumState.phase, 'podium');
+    assert.ok(podiumState.tournament?.championId);
+    assert.equal(podiumState.tournament?.competitors.length, 4);
+    assert.equal(
+      podiumState.tournament?.competitors.every((c) => !c.isBossTeam),
+      true
+    );
+    const recap = formatShareableRecap(podiumState);
+    assert.equal(recap.includes('OVR'), false);
 
     // Rematch resets cleanly to lobby with all 4 friends still in
     await emitAck(clients[0], 'room:rematch');

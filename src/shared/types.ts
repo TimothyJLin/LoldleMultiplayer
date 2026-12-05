@@ -60,7 +60,7 @@ export interface WorldsTeam {
 }
 
 export type DraftMode = 'simultaneous' | 'snake';
-export type TournamentFormat = 'worlds_bracket' | 'round_robin';
+export type TournamentFormat = 'round_robin' | 'friends_knockout';
 export type ChallengeFilter =
   | 'all'
   | 'no_champions'
@@ -135,7 +135,7 @@ export interface SimulatedGame {
 
 export interface SeriesMatch {
   id: string;
-  stage: 'Quarterfinal' | 'Semifinal' | 'Grand Final' | 'Group Stage';
+  stage: 'Group Stage' | 'Semifinal' | '3rd Place' | 'Grand Final';
   bestOf: 1 | 5;
   teamA: CompetitorTeam;
   teamB: CompetitorTeam;
@@ -218,9 +218,9 @@ export const AVATAR_COLORS = [
 
 export const DEFAULT_SETTINGS: RoomSettings = {
   draftMode: 'simultaneous',
-  tournamentFormat: 'worlds_bracket',
+  tournamentFormat: 'round_robin',
   challenge: 'all',
-  blindRatings: false,
+  blindRatings: true,
   rerollsPerPlayer: 3,
   turnSeconds: 45,
 };

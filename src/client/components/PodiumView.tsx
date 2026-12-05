@@ -28,24 +28,46 @@ export function PodiumView({
 
   const champion = t.competitors.find((c) => c.id === t.championId);
 
+  const matchRecord = (managerId: string) => {
+    let wins = 0;
+    let losses = 0;
+    let gameDiff = 0;
+    for (const m of t.matches) {
+      if (m.teamA.id === managerId) {
+        if (m.winnerId === managerId) wins++;
+        else losses++;
+        gameDiff += m.scoreA - m.scoreB;
+      } else if (m.teamB.id === managerId) {
+        if (m.winnerId === managerId) wins++;
+        else losses++;
+        gameDiff += m.scoreB - m.scoreA;
+      }
+    }
+    return { wins, losses, gameDiff };
+  };
+
   const rankedFriends = [...state.managers]
     .map((m) => {
-      const evaluation = evaluateRoster(m.roster);
+      const { synergies } = evaluateRoster(m.roster);
       const placement = getPlacementForCompetitor(m.id, t);
+      const record = matchRecord(m.id);
       const rankScore =
         placement.includes('Champion')
-          ? 4
-          : placement.includes('Finalist')
-            ? 3
-            : placement.includes('Semifinalist')
-              ? 2
-              : 1;
-      return { manager: m, evaluation, placement, rankScore };
+          ? 5
+          : placement.includes('2nd Place')
+            ? 4
+            : placement.includes('3rd Place')
+              ? 3
+              : placement.includes('Semifinalist')
+                ? 2
+                : 1;
+      return { manager: m, synergies, placement, record, rankScore };
     })
     .sort(
       (a, b) =>
         b.rankScore - a.rankScore ||
-        b.evaluation.totalPower - a.evaluation.totalPower
+        b.record.wins - a.record.wins ||
+        b.record.gameDiff - a.record.gameDiff
     );
 
   const copyRecap = () => {
@@ -70,19 +92,6 @@ export function PodiumView({
         <h1 className="font-display text-3xl sm:text-5xl font-extrabold text-[#F0E6D2]">
           {champion?.name ?? 'World Champion'}
         </h1>
-
-        {champion && (
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-tech">
-            <span className="px-3 py-1 rounded-full bg-[#C89B3C]/20 border border-[#C89B3C]/50 text-[#F0E6D2]">
-              Team Power: {champion.evaluation.totalPower} ({champion.evaluation.grade})
-            </span>
-            {champion.isBossTeam && (
-              <span className="px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-200">
-                Historical Boss Squad Prevailed!
-              </span>
-            )}
-          </div>
-        )}
 
         {/* Tournament MVP Pill */}
         <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-[#070B14]/85 border border-[#0AC8B9]/40 text-xs">
@@ -119,7 +128,7 @@ export function PodiumView({
 
       {/* Friends Final Standings */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {rankedFriends.map(({ manager, evaluation, placement }, idx) => (
+        {rankedFriends.map(({ manager, synergies, placement, record }, idx) => (
           <div
             key={manager.id}
             className={`hextech-panel rounded-2xl p-4 space-y-3 ${
@@ -139,11 +148,11 @@ export function PodiumView({
                 </div>
               </div>
               <div className="text-right font-tech">
-                <div className="text-lg font-extrabold text-[#C89B3C]">
-                  {evaluation.grade}
+                <div className="text-sm font-extrabold text-[#C89B3C]">
+                  {record.wins}W-{record.losses}L
                 </div>
-                <div className="text-[11px] text-slate-400">
-                  {evaluation.totalPower} OVR
+                <div className="text-[10px] text-slate-400 uppercase">
+                  Series
                 </div>
               </div>
             </div>
@@ -161,17 +170,17 @@ export function PodiumView({
                     <span className="text-[#F0E6D2] flex-1 truncate">
                       {card.year} {card.name}
                     </span>
-                    <span className="font-tech font-bold text-[#0AC8B9]">
-                      {card.rating}
+                    <span className="text-[10px] font-tech text-slate-400 shrink-0">
+                      {card.teamTag}
                     </span>
                   </div>
                 );
               })}
             </div>
 
-            {evaluation.synergies.length > 0 && (
+            {synergies.length > 0 && (
               <div className="flex flex-wrap gap-1 pt-1">
-                {evaluation.synergies.map((s) => (
+                {synergies.map((s) => (
                   <span
                     key={s.label}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-tech"

@@ -20,7 +20,13 @@ export function LandingView({
   onJoinRoom: (roomCode: string, playerName: string, avatarColor: string) => void;
   onStartHotseat: (names: string[]) => void;
 }) {
-  const [playerName, setPlayerName] = useState('Summoner');
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      return localStorage.getItem('wm_username') || '';
+    } catch {
+      return '';
+    }
+  });
   const [avatarColor, setAvatarColor] = useState(AVATAR_COLORS[0]);
   const [roomCode, setRoomCode] = useState('');
   const [showHotseat, setShowHotseat] = useState(false);
@@ -91,9 +97,17 @@ export function LandingView({
                 </label>
                 <input
                   value={playerName}
-                  onChange={(e) => setPlayerName(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPlayerName(val);
+                    try {
+                      localStorage.setItem('wm_username', val);
+                    } catch {
+                      // ignore
+                    }
+                  }}
                   maxLength={18}
-                  placeholder="Enter your tag..."
+                  placeholder="Enter your username..."
                   className="w-full bg-[#070B14] border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#C89B3C]"
                 />
               </div>
@@ -121,8 +135,9 @@ export function LandingView({
             </div>
 
             <button
-              onClick={() => onCreateRoom(playerName, avatarColor)}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#C89B3C] to-[#A37B27] hover:from-[#d9ad4e] hover:to-[#b88d32] text-[#070B14] font-tech font-bold text-sm tracking-wide uppercase shadow-lg cursor-pointer transition-all"
+              disabled={!playerName.trim()}
+              onClick={() => onCreateRoom(playerName.trim(), avatarColor)}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-[#C89B3C] to-[#A37B27] hover:from-[#d9ad4e] hover:to-[#b88d32] disabled:opacity-40 disabled:cursor-not-allowed text-[#070B14] font-tech font-bold text-sm tracking-wide uppercase shadow-lg cursor-pointer transition-all"
             >
               Create 4-Player Lobby
             </button>
@@ -138,8 +153,8 @@ export function LandingView({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (roomCode.trim().length < 2) return;
-                onJoinRoom(roomCode.trim().toUpperCase(), playerName, avatarColor);
+                if (!playerName.trim() || roomCode.trim().length < 2) return;
+                onJoinRoom(roomCode.trim().toUpperCase(), playerName.trim(), avatarColor);
               }}
               className="flex gap-2"
             >
@@ -152,8 +167,8 @@ export function LandingView({
               />
               <button
                 type="submit"
-                disabled={roomCode.trim().length < 2}
-                className="flex-1 py-2.5 rounded-xl border border-[#0AC8B9]/60 bg-[#0AC8B9]/15 hover:bg-[#0AC8B9]/25 disabled:opacity-40 text-[#0AC8B9] font-tech font-bold text-sm uppercase tracking-wide cursor-pointer transition-colors"
+                disabled={!playerName.trim() || roomCode.trim().length < 2}
+                className="flex-1 py-2.5 rounded-xl border border-[#0AC8B9]/60 bg-[#0AC8B9]/15 hover:bg-[#0AC8B9]/25 disabled:opacity-40 disabled:cursor-not-allowed text-[#0AC8B9] font-tech font-bold text-sm uppercase tracking-wide cursor-pointer transition-colors"
               >
                 Join Friend&apos;s Room
               </button>

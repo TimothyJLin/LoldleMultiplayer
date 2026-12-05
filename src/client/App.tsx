@@ -70,6 +70,7 @@ export function App() {
             error={session.error}
             onAddBot={session.addBot}
             onRemovePlayer={session.removePlayer}
+            onRenameSelf={session.renameSelf}
             onUpdateSettings={session.updateSettings}
             onStartGame={session.startGame}
           />

@@ -60,6 +60,7 @@ export function useGameSession() {
   const [passBannerPlayer, setPassBannerPlayer] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
+  const activeAuthRef = useRef<StoredAuth | null>(null);
   const hotseatRngRef = useRef<Rng>(createRng(Date.now()));
   const hotseatPendingRef = useRef<Map<string, PlayerCard>>(new Map());
 
@@ -79,6 +80,27 @@ export function useGameSession() {
 
     socket.on('connect', () => {
       setConnected(true);
+      const active = activeAuthRef.current;
+      if (active) {
+        socket.emit(
+          'room:join',
+          {
+            roomCode: active.roomCode,
+            playerName: active.playerName,
+            token: active.token,
+          },
+          (res: {
+            ok?: boolean;
+            playerId?: string;
+            state?: RoomState;
+          }) => {
+            if (res?.ok && res.state && res.playerId) {
+              setMyPlayerId(res.playerId);
+              setState(res.state);
+            }
+          }
+        );
+      }
     });
     socket.on('disconnect', () => {
       setConnected(false);
@@ -93,14 +115,20 @@ export function useGameSession() {
     return socket;
   }, [pushEmote]);
 
-  // Attempt auto-reconnect from sessionStorage if no ?room= override or matching ?room=
+  // Attempt auto-reconnect from sessionStorage only on actual browser reload
   useEffect(() => {
+    const navEntry = performance.getEntriesByType('navigation')[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    if (navEntry?.type !== 'reload') return;
+
     const saved = loadAuth();
     if (!saved) return;
     const params = new URLSearchParams(window.location.search);
     const urlRoom = params.get('room')?.toUpperCase();
     if (urlRoom && urlRoom !== saved.roomCode) return;
 
+    activeAuthRef.current = saved;
     const socket = ensureSocket();
     socket.emit(
       'room:join',
@@ -120,6 +148,7 @@ export function useGameSession() {
           setMyPlayerId(res.playerId);
           setState(res.state);
         } else {
+          activeAuthRef.current = null;
           saveAuth(null);
         }
       }
@@ -154,12 +183,14 @@ export function useGameSession() {
             setError(res?.error ?? 'Failed to create room.');
             return;
           }
-          saveAuth({
+          const auth: StoredAuth = {
             roomCode: res.roomCode!,
             playerId: res.playerId,
             token: res.token,
             playerName,
-          });
+          };
+          activeAuthRef.current = auth;
+          saveAuth(auth);
           setMode('online');
           setMyPlayerId(res.playerId);
           setState(res.state);
@@ -188,12 +219,14 @@ export function useGameSession() {
             setError(res?.error ?? 'Failed to join room.');
             return;
           }
-          saveAuth({
+          const auth: StoredAuth = {
             roomCode: res.roomCode!,
             playerId: res.playerId,
             token: res.token,
             playerName,
-          });
+          };
+          activeAuthRef.current = auth;
+          saveAuth(auth);
           setMode('online');
           setMyPlayerId(res.playerId);
           setState(res.state);
@@ -467,6 +500,46 @@ export function useGameSession() {
       socketRef.current?.emit('room:toggle_ready');
     }
   }, [mode]);
+
+  const renameSelf = useCallback(
+    (newName: string) => {
+      const trimmed = newName.trim().slice(0, 18);
+      if (!trimmed) return;
+      try {
+        localStorage.setItem('wm_username', trimmed);
+      } catch {
+        // ignore
+      }
+      if (mode === 'online') {
+        socketRef.current?.emit(
+          'room:rename',
+          { playerName: trimmed },
+          (res: { ok?: boolean; error?: string }) => {
+            if (res?.ok && activeAuthRef.current) {
+              activeAuthRef.current = {
+                ...activeAuthRef.current,
+                playerName: trimmed,
+              };
+              saveAuth(activeAuthRef.current);
+            } else if (res?.error) {
+              setError(res.error);
+            }
+          }
+        );
+        return;
+      }
+      setState((prev) => {
+        if (!prev || !myPlayerId) return prev;
+        return {
+          ...prev,
+          managers: prev.managers.map((m) =>
+            m.id === myPlayerId ? { ...m, name: trimmed } : m
+          ),
+        };
+      });
+    },
+    [mode, myPlayerId]
+  );
 
   const startGame = useCallback(() => {
     setError(null);
@@ -836,6 +909,7 @@ export function useGameSession() {
   );
 
   const leaveRoom = useCallback(() => {
+    activeAuthRef.current = null;
     saveAuth(null);
     socketRef.current?.disconnect();
     socketRef.current = null;
@@ -865,6 +939,7 @@ export function useGameSession() {
     removePlayer,
     updateSettings,
     toggleReady,
+    renameSelf,
     startGame,
     rerollOffer,
     pickPlayer,

@@ -557,6 +557,14 @@ export function createAppServer(options?: { serveStatic?: boolean }) {
             (m) => m.token === payload.token
           );
           if (existing) {
+            for (const [sid, info] of socketIndex.entries()) {
+              if (info.roomCode === code && info.playerId === existing.id) {
+                socketIndex.delete(sid);
+              }
+            }
+            if (!existing.name && payload.playerName?.trim()) {
+              existing.name = payload.playerName.trim().slice(0, 18);
+            }
             existing.connected = true;
             socketIndex.set(socket.id, {
               roomCode: code,
@@ -709,6 +717,29 @@ export function createAppServer(options?: { serveStatic?: boolean }) {
       ctx.manager.ready = !ctx.manager.ready;
       emitRoomState(ctx.room);
     });
+
+    socket.on(
+      'room:rename',
+      (payload: { playerName?: string }, ack?: (res: unknown) => void) => {
+        const ctx = getSocketContext(socket);
+        if (!ctx || ctx.room.state.phase !== 'lobby') {
+          ack?.({ ok: false, error: 'Can only rename in lobby.' });
+          return;
+        }
+        const nextName = (payload?.playerName ?? '').trim().slice(0, 18);
+        if (!nextName) {
+          ack?.({ ok: false, error: 'Username cannot be empty.' });
+          return;
+        }
+        const prevName = ctx.manager.name;
+        if (prevName !== nextName) {
+          ctx.manager.name = nextName;
+          addSystemChat(ctx.room, `${prevName} renamed to ${nextName}.`);
+          emitRoomState(ctx.room);
+        }
+        ack?.({ ok: true, playerName: nextName });
+      }
+    );
 
     socket.on('room:start_game', (_payload, ack?: (res: unknown) => void) => {
       const ctx = getSocketContext(socket);

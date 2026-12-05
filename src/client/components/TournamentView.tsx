@@ -9,19 +9,61 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import { ROLES, RoomState, SeriesMatch } from '../../shared/types.js';
+import { ROLES, RoomState, SeriesMatch, TournamentState } from '../../shared/types.js';
 import { RoleIcon } from './RoleIcon.js';
+
+function isMatchTeamsRevealed(
+  match: SeriesMatch,
+  idx: number,
+  t: TournamentState
+): boolean {
+  if (idx <= t.activeMatchIndex) return true;
+  if (match.stage === 'Group Stage') return true;
+
+  if (match.stage === 'Semifinal') {
+    if (t.format === 'friends_knockout') return true;
+    const lastGroupIdx = t.matches.reduce(
+      (last, m, i) => (m.stage === 'Group Stage' ? i : last),
+      -1
+    );
+    if (lastGroupIdx === -1) return true;
+    const lastGroup = t.matches[lastGroupIdx];
+    return (
+      t.activeMatchIndex > lastGroupIdx ||
+      (t.activeMatchIndex === lastGroupIdx &&
+        t.revealedGameCount >= lastGroup.games.length)
+    );
+  }
+
+  if (match.stage === '3rd Place' || match.stage === 'Grand Final') {
+    const lastSemiIdx = t.matches.reduce(
+      (last, m, i) => (m.stage === 'Semifinal' ? i : last),
+      -1
+    );
+    if (lastSemiIdx === -1) return true;
+    const lastSemi = t.matches[lastSemiIdx];
+    return (
+      t.activeMatchIndex > lastSemiIdx ||
+      (t.activeMatchIndex === lastSemiIdx &&
+        t.revealedGameCount >= lastSemi.games.length)
+    );
+  }
+
+  return false;
+}
 
 function MatchSlotCard({
   match,
   isActive,
   revealedCount,
   isCompleted,
+  teamsRevealed,
 }: {
   match: SeriesMatch;
   isActive: boolean;
   revealedCount: number;
   isCompleted: boolean;
+  teamsRevealed: boolean;
 }) {
   const shownGames = isCompleted
     ? match.games
@@ -46,33 +88,40 @@ function MatchSlotCard({
         <span>{match.stage}</span>
         <span>Bo{match.bestOf}</span>
       </div>
-      {[
-        { team: match.teamA, score: liveA },
-        { team: match.teamB, score: liveB },
-      ].map(({ team, score }) => {
-        const isWinner = isCompleted && match.winnerId === team.id;
-        return (
-          <div
-            key={team.id}
-            className={`flex items-center justify-between gap-2 py-1 px-1.5 rounded ${
-              isWinner ? 'bg-[#C89B3C]/15 text-[#F0E6D2] font-bold' : 'text-slate-300'
-            }`}
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: team.avatarColor }}
-              />
-              <span className="truncate">
-                {team.isBossTeam ? `⭐ ${team.name}` : team.name}
+      {teamsRevealed ? (
+        [
+          { team: match.teamA, score: liveA },
+          { team: match.teamB, score: liveB },
+        ].map(({ team, score }) => {
+          const isWinner = isCompleted && match.winnerId === team.id;
+          return (
+            <div
+              key={team.id}
+              className={`flex items-center justify-between gap-2 py-1 px-1.5 rounded ${
+                isWinner
+                  ? 'bg-[#C89B3C]/15 text-[#F0E6D2] font-bold'
+                  : 'text-slate-300'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: team.avatarColor }}
+                />
+                <span className="truncate">{team.name}</span>
+              </div>
+              <span className="font-tech font-bold shrink-0">
+                {isActive || isCompleted ? score : '-'}
               </span>
             </div>
-            <span className="font-tech font-bold shrink-0">
-              {isActive || isCompleted ? score : '-'}
-            </span>
-          </div>
-        );
-      })}
+          );
+        })
+      ) : (
+        <div className="space-y-1 text-slate-500 italic">
+          <div className="py-1 px-1.5">TBD</div>
+          <div className="py-1 px-1.5">TBD</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -122,13 +171,50 @@ export function TournamentView({
 
   const isFinalMatch = t.activeMatchIndex === t.matches.length - 1;
 
+  // Compute live standings strictly from Group Stage games revealed so far
+  const hasGroupStage = t.matches.some((m) => m.stage === 'Group Stage');
+  const liveStandings = hasGroupStage
+    ? t.competitors
+        .map((c) => {
+          let wins = 0;
+          let losses = 0;
+          let killDiff = 0;
+          t.matches.forEach((m, idx) => {
+            if (m.stage !== 'Group Stage') return;
+            const revealed =
+              idx < t.activeMatchIndex ||
+              (idx === t.activeMatchIndex &&
+                t.revealedGameCount >= m.games.length);
+            if (!revealed) return;
+            if (m.teamA.id === c.id) {
+              if (m.winnerId === c.id) wins++;
+              else losses++;
+              killDiff += m.games[0].blueKills - m.games[0].redKills;
+            } else if (m.teamB.id === c.id) {
+              if (m.winnerId === c.id) wins++;
+              else losses++;
+              killDiff += m.games[0].redKills - m.games[0].blueKills;
+            }
+          });
+          return {
+            competitorId: c.id,
+            name: c.name,
+            avatarColor: c.avatarColor,
+            wins,
+            losses,
+            killDiff,
+          };
+        })
+        .sort((a, b) => b.wins - a.wins || b.killDiff - a.killDiff)
+    : null;
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
       {/* Control Bar */}
       <div className="hextech-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-tech uppercase tracking-widest text-[#C89B3C]">
-            Worlds Mayhem Knockout Broadcast
+            Worlds Mayhem • Friends Championship
           </div>
           <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F0E6D2]">
             {activeMatch.stage} — Series {t.activeMatchIndex + 1} of{' '}
@@ -215,13 +301,13 @@ export function TournamentView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Bracket / Standings */}
         <div className="lg:col-span-4 space-y-3">
-          {t.standings && (
+          {liveStandings && (
             <div className="hextech-panel rounded-2xl p-4 space-y-2.5">
               <div className="text-xs font-tech uppercase tracking-wider text-[#C89B3C] font-bold">
-                Group Standings
+                Live Group Standings
               </div>
               <div className="space-y-1.5">
-                {t.standings.map((row, idx) => (
+                {liveStandings.map((row, idx) => (
                   <div
                     key={row.competitorId}
                     className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-[#070B14]/80 border border-slate-800"
@@ -249,7 +335,9 @@ export function TournamentView({
 
           <div className="hextech-panel rounded-2xl p-4 space-y-2.5">
             <div className="text-xs font-tech uppercase tracking-wider text-[#0AC8B9] font-bold">
-              {t.format === 'round_robin' ? 'Schedule & Playoffs' : '8-Team Worlds Bracket'}
+              {t.format === 'round_robin'
+                ? 'Schedule & Playoffs'
+                : 'Friends Playoff Bracket'}
             </div>
             <div className="space-y-2 max-h-[540px] overflow-y-auto pr-1">
               {t.matches.map((m, idx) => (
@@ -258,7 +346,11 @@ export function TournamentView({
                   match={m}
                   isActive={idx === t.activeMatchIndex}
                   revealedCount={t.revealedGameCount}
-                  isCompleted={idx < t.activeMatchIndex || (idx === t.activeMatchIndex && seriesDone)}
+                  isCompleted={
+                    idx < t.activeMatchIndex ||
+                    (idx === t.activeMatchIndex && seriesDone)
+                  }
+                  teamsRevealed={isMatchTeamsRevealed(m, idx, t)}
                 />
               ))}
             </div>
@@ -284,17 +376,13 @@ export function TournamentView({
             <div className="grid grid-cols-3 items-center gap-3 text-center">
               <div className="text-left space-y-1">
                 <div className="text-[11px] font-tech uppercase text-sky-400">
-                  Blue Side {activeMatch.teamA.isBossTeam ? '• Historic Boss' : ''}
+                  Blue Side
                 </div>
                 <div
                   className="font-display font-extrabold text-lg sm:text-2xl truncate"
                   style={{ color: activeMatch.teamA.avatarColor }}
                 >
                   {activeMatch.teamA.name}
-                </div>
-                <div className="text-xs font-tech text-slate-400">
-                  Power {activeMatch.teamA.evaluation.totalPower} (
-                  {activeMatch.teamA.evaluation.grade})
                 </div>
               </div>
 
@@ -319,7 +407,7 @@ export function TournamentView({
 
               <div className="text-right space-y-1">
                 <div className="text-[11px] font-tech uppercase text-rose-400">
-                  Red Side {activeMatch.teamB.isBossTeam ? '• Historic Boss' : ''}
+                  Red Side
                 </div>
                 <div
                   className="font-display font-extrabold text-lg sm:text-2xl truncate"
@@ -327,19 +415,14 @@ export function TournamentView({
                 >
                   {activeMatch.teamB.name}
                 </div>
-                <div className="text-xs font-tech text-slate-400">
-                  Power {activeMatch.teamB.evaluation.totalPower} (
-                  {activeMatch.teamB.evaluation.grade})
-                </div>
               </div>
             </div>
 
-            {/* Lane-by-lane Matchup Comparison */}
+            {/* Lane-by-lane Matchup Comparison (no ratings) */}
             <div className="space-y-1.5 bg-[#070B14]/70 rounded-xl p-3 border border-slate-800/80">
               {ROLES.map((role) => {
                 const pA = activeMatch.teamA.roster[role];
                 const pB = activeMatch.teamB.roster[role];
-                const diff = pA.rating - pB.rating;
                 return (
                   <div
                     key={role}
@@ -349,28 +432,16 @@ export function TournamentView({
                       <span className="truncate text-[#F0E6D2] font-medium">
                         {pA.year} {pA.name}
                       </span>
-                      <span
-                        className={`font-tech font-bold px-1.5 py-0.5 rounded ${
-                          diff > 0
-                            ? 'text-emerald-300 bg-emerald-500/15'
-                            : 'text-slate-300 bg-slate-800'
-                        }`}
-                      >
-                        {pA.rating}
+                      <span className="text-[10px] font-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                        {pA.teamTag}
                       </span>
                     </div>
                     <div className="col-span-1 flex justify-center text-[#C89B3C]">
                       <RoleIcon role={role} className="w-4 h-4" />
                     </div>
                     <div className="col-span-5 flex items-center justify-start gap-2 min-w-0">
-                      <span
-                        className={`font-tech font-bold px-1.5 py-0.5 rounded ${
-                          diff < 0
-                            ? 'text-emerald-300 bg-emerald-500/15'
-                            : 'text-slate-300 bg-slate-800'
-                        }`}
-                      >
-                        {pB.rating}
+                      <span className="text-[10px] font-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                        {pB.teamTag}
                       </span>
                       <span className="truncate text-[#F0E6D2] font-medium">
                         {pB.year} {pB.name}

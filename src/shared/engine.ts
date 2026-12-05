@@ -18,7 +18,6 @@ import {
 } from './types.js';
 import {
   expandTeamPlayers,
-  getFilteredTeams,
   getTeamById,
   WORLDS_TEAMS,
 } from './worldsTeams.js';
@@ -451,7 +450,7 @@ export function simulateSeries(
       blueKills,
       redKills,
       duration: `${minutes}:${seconds}`,
-      goldDiff: `${winner.tag} +${goldK}k`,
+      goldDiff: `${winner.name} +${goldK}k`,
       mvpName: `${mvp.year} ${mvp.name}`,
       mvpRole: mvp.role,
       mvpKda: `${kdaKills}/${kdaDeaths}/${kdaAssists}`,
@@ -515,55 +514,6 @@ function managerToCompetitor(
   };
 }
 
-function worldsTeamToCompetitor(
-  team: WorldsTeam,
-  seed: number
-): CompetitorTeam {
-  const roster = expandTeamPlayers(team);
-  return {
-    id: `boss_${team.id}`,
-    name: `${team.year} ${team.name}`,
-    tag: team.tag,
-    avatarColor: team.primaryColor,
-    isHumanOrBotManager: false,
-    isBossTeam: true,
-    roster,
-    evaluation: evaluateRoster(roster),
-    seed,
-  };
-}
-
-const BOSS_POOL_IDS = [
-  '2025-t1',
-  '2015-skt',
-  '2014-ssw',
-  '2020-dwg',
-  '2018-ig',
-  '2023-t1',
-  '2019-fpx',
-  '2021-edg',
-  '2022-drx',
-  '2024-blg',
-  '2025-kt',
-];
-
-function selectBossTeams(
-  needed: number,
-  challenge: ChallengeFilter,
-  rng: Rng
-): CompetitorTeam[] {
-  const filtered = getFilteredTeams(challenge);
-  const preferred = filtered.filter((t) => BOSS_POOL_IDS.includes(t.id));
-  const pool =
-    preferred.length >= needed
-      ? preferred
-      : filtered.length >= needed
-        ? filtered
-        : WORLDS_TEAMS;
-  const chosen = shuffleArray(pool, rng).slice(0, needed);
-  return chosen.map((t, i) => worldsTeamToCompetitor(t, 5 + i));
-}
-
 function computeTournamentMvp(
   competitors: CompetitorTeam[],
   matches: SeriesMatch[]
@@ -621,10 +571,30 @@ function computeTournamentMvp(
   };
 }
 
+function buildRoundRobinPairings(count: number): [number, number][] {
+  if (count === 4) {
+    return [
+      [0, 1],
+      [2, 3],
+      [0, 2],
+      [1, 3],
+      [0, 3],
+      [1, 2],
+    ];
+  }
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < count; i++) {
+    for (let j = i + 1; j < count; j++) {
+      pairs.push([i, j]);
+    }
+  }
+  return pairs;
+}
+
 export function generateTournament(
   managers: ManagerState[],
   format: TournamentFormat,
-  challenge: ChallengeFilter,
+  _challenge: ChallengeFilter,
   rng: Rng
 ): TournamentState {
   const friendTeams = managers.map((m, i) => managerToCompetitor(m, i + 1));
@@ -639,33 +609,31 @@ export function generateTournament(
       stats.set(c.id, { wins: 0, losses: 0, killDiff: 0 });
     }
 
-    // Group stage Bo1 Round Robin
-    let rrIdx = 1;
-    for (let i = 0; i < friendTeams.length; i++) {
-      for (let j = i + 1; j < friendTeams.length; j++) {
-        const match = simulateSeries(
-          `rr_${rrIdx++}`,
-          'Group Stage',
-          1,
-          friendTeams[i],
-          friendTeams[j],
-          rng
-        );
-        matches.push(match);
-        const game = match.games[0];
-        const sA = stats.get(friendTeams[i].id)!;
-        const sB = stats.get(friendTeams[j].id)!;
-        if (match.winnerId === friendTeams[i].id) {
-          sA.wins++;
-          sB.losses++;
-        } else {
-          sB.wins++;
-          sA.losses++;
-        }
-        sA.killDiff += game.blueKills - game.redKills;
-        sB.killDiff += game.redKills - game.blueKills;
+    // Group stage Bo1 Round Robin (interleaved so everyone alternates turns)
+    const pairings = buildRoundRobinPairings(friendTeams.length);
+    pairings.forEach(([i, j], idx) => {
+      const match = simulateSeries(
+        `rr_${idx + 1}`,
+        'Group Stage',
+        1,
+        friendTeams[i],
+        friendTeams[j],
+        rng
+      );
+      matches.push(match);
+      const game = match.games[0];
+      const sA = stats.get(friendTeams[i].id)!;
+      const sB = stats.get(friendTeams[j].id)!;
+      if (match.winnerId === friendTeams[i].id) {
+        sA.wins++;
+        sB.losses++;
+      } else {
+        sB.wins++;
+        sA.losses++;
       }
-    }
+      sA.killDiff += game.blueKills - game.redKills;
+      sB.killDiff += game.redKills - game.blueKills;
+    });
 
     const standings: StandingRow[] = friendTeams
       .map((c) => {
@@ -750,76 +718,57 @@ export function generateTournament(
     };
   }
 
-  // Default: 8-Team Worlds Knockout Bracket (friends + iconic historical boss teams)
-  const bossesNeeded = Math.max(0, 8 - friendTeams.length);
-  const bossTeams = selectBossTeams(bossesNeeded, challenge, rng);
-  const allCompetitors = [...friendTeams, ...bossTeams];
-  const compById = new Map(allCompetitors.map((c) => [c.id, c]));
+  // Direct Friends Playoffs ('friends_knockout') — zero boss teams
+  const seeded = shuffleArray(friendTeams, rng);
+  const byId = new Map(seeded.map((c) => [c.id, c]));
+  const matches: SeriesMatch[] = [];
+  let finalistA: CompetitorTeam;
+  let finalistB: CompetitorTeam;
 
-  // Interleave friends across separate Quarterfinal pods so they meet in Semis/Finals
-  const shuffledFriends = shuffleArray(friendTeams, rng);
-  const shuffledBosses = shuffleArray(bossTeams, rng);
-  const slots: CompetitorTeam[] = [];
-
-  for (let i = 0; i < 4; i++) {
-    const f = shuffledFriends[i];
-    const b = shuffledBosses[i];
-    if (f && b) {
-      slots.push(f, b);
-    } else if (f) {
-      slots.push(f);
-    } else if (b) {
-      slots.push(b);
-    }
-  }
-  while (slots.length < 8 && shuffledBosses.length > 0) {
-    const extra = shuffledBosses.find(
-      (b) => !slots.some((s) => s.id === b.id)
+  if (seeded.length >= 4) {
+    const sf1 = simulateSeries('sf_1', 'Semifinal', 5, seeded[0], seeded[1], rng);
+    const sf2 = simulateSeries('sf_2', 'Semifinal', 5, seeded[2], seeded[3], rng);
+    const loser1Id = sf1.winnerId === sf1.teamA.id ? sf1.teamB.id : sf1.teamA.id;
+    const loser2Id = sf2.winnerId === sf2.teamA.id ? sf2.teamB.id : sf2.teamA.id;
+    const thirdPlace = simulateSeries(
+      'tp_1',
+      '3rd Place',
+      5,
+      byId.get(loser1Id)!,
+      byId.get(loser2Id)!,
+      rng
     );
-    if (!extra) break;
-    slots.push(extra);
+    matches.push(sf1, sf2, thirdPlace);
+    finalistA = byId.get(sf1.winnerId)!;
+    finalistB = byId.get(sf2.winnerId)!;
+  } else if (seeded.length === 3) {
+    const sf1 = simulateSeries('sf_1', 'Semifinal', 5, seeded[1], seeded[2], rng);
+    matches.push(sf1);
+    finalistA = seeded[0];
+    finalistB = byId.get(sf1.winnerId)!;
+  } else {
+    finalistA = seeded[0];
+    finalistB = seeded[1];
   }
 
-  const qf1 = simulateSeries('qf_1', 'Quarterfinal', 5, slots[0], slots[1], rng);
-  const qf2 = simulateSeries('qf_2', 'Quarterfinal', 5, slots[2], slots[3], rng);
-  const qf3 = simulateSeries('qf_3', 'Quarterfinal', 5, slots[4], slots[5], rng);
-  const qf4 = simulateSeries('qf_4', 'Quarterfinal', 5, slots[6], slots[7], rng);
-
-  const sf1 = simulateSeries(
-    'sf_1',
-    'Semifinal',
-    5,
-    compById.get(qf1.winnerId)!,
-    compById.get(qf2.winnerId)!,
-    rng
-  );
-  const sf2 = simulateSeries(
-    'sf_2',
-    'Semifinal',
-    5,
-    compById.get(qf3.winnerId)!,
-    compById.get(qf4.winnerId)!,
-    rng
-  );
   const finals = simulateSeries(
     'gf_1',
     'Grand Final',
     5,
-    compById.get(sf1.winnerId)!,
-    compById.get(sf2.winnerId)!,
+    finalistA,
+    finalistB,
     rng
   );
-
-  const matches = [qf1, qf2, qf3, qf4, sf1, sf2, finals];
+  matches.push(finals);
 
   return {
     format,
-    competitors: allCompetitors,
+    competitors: friendTeams,
     matches,
     activeMatchIndex: 0,
     revealedGameCount: 0,
     championId: finals.winnerId,
-    tournamentMvp: computeTournamentMvp(allCompetitors, matches),
+    tournamentMvp: computeTournamentMvp(friendTeams, matches),
   };
 }
 
@@ -827,10 +776,17 @@ export function getPlacementForCompetitor(
   competitorId: string,
   tournament: TournamentState
 ): string {
-  if (tournament.championId === competitorId) return '🏆 World Champion';
+  if (tournament.championId === competitorId) return '🏆 Champion';
   const finals = tournament.matches[tournament.matches.length - 1];
   if (finals.teamA.id === competitorId || finals.teamB.id === competitorId) {
-    return '🥈 Finalist';
+    return '🥈 2nd Place';
+  }
+  const thirdPlace = tournament.matches.find((m) => m.stage === '3rd Place');
+  if (
+    thirdPlace &&
+    (thirdPlace.teamA.id === competitorId || thirdPlace.teamB.id === competitorId)
+  ) {
+    return thirdPlace.winnerId === competitorId ? '🥉 3rd Place' : '4th Place';
   }
   const semis = tournament.matches.filter((m) => m.stage === 'Semifinal');
   if (
@@ -839,12 +795,6 @@ export function getPlacementForCompetitor(
     )
   ) {
     return '🥉 Semifinalist';
-  }
-  const qfs = tournament.matches.filter((m) => m.stage === 'Quarterfinal');
-  if (
-    qfs.some((m) => m.teamA.id === competitorId || m.teamB.id === competitorId)
-  ) {
-    return 'Top 8 (Quarters)';
   }
   return 'Group Stage';
 }
@@ -855,21 +805,18 @@ export function formatShareableRecap(room: RoomState): string {
   const champion = t.competitors.find((c) => c.id === t.championId);
   const lines = [
     `🏆 WORLDS MAYHEM — 4-PLAYER PARTY (${room.settings.draftMode === 'snake' ? 'Snake Draft' : 'Simultaneous'})`,
-    `Champion: ${champion?.name ?? 'Unknown'} (${champion?.evaluation.totalPower ?? 0} OVR • ${champion?.evaluation.grade ?? ''})`,
+    `Champion: ${champion?.name ?? 'Unknown'}`,
     `MVP: ${t.tournamentMvp.player.year} ${t.tournamentMvp.player.name} (${t.tournamentMvp.managerName})`,
     '',
   ];
 
   for (const m of room.managers) {
-    const evalRes = evaluateRoster(m.roster);
     const placement = getPlacementForCompetitor(m.id, t);
     const names = ROLES.map((r) => {
       const c = m.roster[r];
       return c ? `${c.year} ${c.name}` : '—';
     }).join(' | ');
-    lines.push(
-      `${placement} • ${m.name} [${evalRes.totalPower} ${evalRes.grade}]: ${names}`
-    );
+    lines.push(`${placement} • ${m.name}: ${names}`);
   }
 
   return lines.join('\n');

@@ -4,7 +4,7 @@ import {
   Check,
   Copy,
   Crown,
-  EyeOff,
+  Pencil,
   Play,
   Shield,
   Sliders,
@@ -27,6 +27,7 @@ export function LobbyView({
   error,
   onAddBot,
   onRemovePlayer,
+  onRenameSelf,
   onUpdateSettings,
   onStartGame,
 }: {
@@ -36,11 +37,14 @@ export function LobbyView({
   error: string | null;
   onAddBot: () => void;
   onRemovePlayer: (id: string) => void;
+  onRenameSelf: (name: string) => void;
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onStartGame: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [lanUrls, setLanUrls] = useState<string[]>([]);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const me = state.managers.find((m) => m.id === myPlayerId);
   const isHost = Boolean(me?.isHost) || isHotseat;
@@ -129,42 +133,85 @@ export function LobbyView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {state.managers.map((m, idx) => (
-              <div
-                key={m.id}
-                className={`hextech-panel rounded-xl p-4 flex items-center justify-between gap-3 ${
-                  m.id === myPlayerId ? 'hextech-gold-border' : ''
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center text-[#070B14] font-display font-extrabold text-base shrink-0 shadow"
-                    style={{ backgroundColor: m.avatarColor }}
-                  >
-                    {m.isBot ? <Bot className="w-5 h-5" /> : m.name[0]?.toUpperCase()}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-semibold text-[#F0E6D2] truncate">
-                      {m.isHost && <Crown className="w-3.5 h-3.5 text-[#C89B3C] shrink-0" />}
-                      <span className="truncate">{m.name}</span>
+            {state.managers.map((m, idx) => {
+              const isSelf = m.id === myPlayerId && !m.isBot;
+              return (
+                <div
+                  key={m.id}
+                  className={`hextech-panel rounded-xl p-4 flex items-center justify-between gap-3 ${
+                    m.id === myPlayerId ? 'hextech-gold-border' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div
+                      className="w-11 h-11 rounded-xl flex items-center justify-center text-[#070B14] font-display font-extrabold text-base shrink-0 shadow"
+                      style={{ backgroundColor: m.avatarColor }}
+                    >
+                      {m.isBot ? <Bot className="w-5 h-5" /> : m.name[0]?.toUpperCase()}
                     </div>
-                    <div className="text-xs text-slate-400 font-tech mt-0.5">
-                      Seat {idx + 1} • {m.isBot ? 'AI Coach' : m.isHost ? 'Host' : 'Friend'}
+                    <div className="min-w-0 flex-1">
+                      {isSelf && editingName ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (nameDraft.trim()) onRenameSelf(nameDraft.trim());
+                            setEditingName(false);
+                          }}
+                          className="flex items-center gap-1.5"
+                        >
+                          <input
+                            autoFocus
+                            value={nameDraft}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            maxLength={18}
+                            className="w-full bg-[#070B14] border border-[#C89B3C] rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="p-1.5 rounded-lg bg-[#C89B3C] text-[#070B14] cursor-pointer"
+                            title="Save username"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-1.5 font-semibold text-[#F0E6D2] truncate">
+                          {m.isHost && (
+                            <Crown className="w-3.5 h-3.5 text-[#C89B3C] shrink-0" />
+                          )}
+                          <span className="truncate">{m.name}</span>
+                          {isSelf && (
+                            <button
+                              onClick={() => {
+                                setNameDraft(m.name);
+                                setEditingName(true);
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-[#0AC8B9] cursor-pointer shrink-0"
+                              title="Edit username"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="text-xs text-slate-400 font-tech mt-0.5">
+                        Seat {idx + 1} • {m.isBot ? 'AI Coach' : m.isHost ? 'Host' : 'Friend'}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {isHost && !m.isHost && (
-                  <button
-                    onClick={() => onRemovePlayer(m.id)}
-                    className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer transition-colors"
-                    title="Remove from seat"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            ))}
+                  {isHost && !m.isHost && (
+                    <button
+                      onClick={() => onRemovePlayer(m.id)}
+                      className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer transition-colors"
+                      title="Remove from seat"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
 
             {Array.from({ length: emptySlots }).map((_, idx) => (
               <div
@@ -236,20 +283,20 @@ export function LobbyView({
           {/* Tournament Format */}
           <div className="space-y-1.5">
             <label className="text-xs font-tech uppercase tracking-wider text-slate-400">
-              Playoff Bracket
+              Playoff Bracket (Friends Only)
             </label>
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
                   {
-                    id: 'worlds_bracket',
-                    title: 'Worlds Bracket',
-                    desc: '8-team Bo5 vs Historic Bosses',
-                  },
-                  {
                     id: 'round_robin',
                     title: 'Friends League',
-                    desc: 'Round Robin + Bo5 Playoffs',
+                    desc: 'Everyone plays everyone + Bo5 Playoffs',
+                  },
+                  {
+                    id: 'friends_knockout',
+                    title: 'Direct Playoffs',
+                    desc: 'Straight to Friend vs Friend Bo5 Bracket',
                   },
                 ] as { id: TournamentFormat; title: string; desc: string }[]
               ).map((opt) => (
@@ -297,50 +344,26 @@ export function LobbyView({
             </select>
           </div>
 
-          {/* Rerolls & Blind Ratings */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="text-xs font-tech uppercase tracking-wider text-slate-400 block mb-1">
-                Rerolls / Player
-              </label>
-              <div className="flex items-center gap-1.5">
-                {[1, 3, 5].map((n) => (
-                  <button
-                    key={n}
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ rerollsPerPlayer: n })}
-                    className={`flex-1 py-1.5 rounded-lg border text-xs font-tech font-bold ${
-                      state.settings.rerollsPerPlayer === n
-                        ? 'border-[#C89B3C] bg-[#C89B3C]/20 text-[#F0E6D2]'
-                        : 'border-slate-700 bg-[#070B14] text-slate-400'
-                    } ${isHost ? 'cursor-pointer' : ''}`}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-tech uppercase tracking-wider text-slate-400 block mb-1">
-                LoLdle Blind Mode
-              </label>
-              <button
-                disabled={!isHost}
-                onClick={() =>
-                  onUpdateSettings({
-                    blindRatings: !state.settings.blindRatings,
-                  })
-                }
-                className={`w-full py-1.5 px-2.5 rounded-lg border text-xs font-tech font-bold flex items-center justify-center gap-1.5 ${
-                  state.settings.blindRatings
-                    ? 'border-[#0AC8B9] bg-[#0AC8B9]/15 text-[#0AC8B9]'
-                    : 'border-slate-700 bg-[#070B14] text-slate-400'
-                } ${isHost ? 'cursor-pointer' : ''}`}
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                {state.settings.blindRatings ? 'Hidden OVR' : 'Show OVR'}
-              </button>
+          {/* Rerolls */}
+          <div className="pt-1">
+            <label className="text-xs font-tech uppercase tracking-wider text-slate-400 block mb-1">
+              Rerolls / Player
+            </label>
+            <div className="flex items-center gap-1.5">
+              {[1, 3, 5].map((n) => (
+                <button
+                  key={n}
+                  disabled={!isHost}
+                  onClick={() => onUpdateSettings({ rerollsPerPlayer: n })}
+                  className={`flex-1 py-1.5 rounded-lg border text-xs font-tech font-bold ${
+                    state.settings.rerollsPerPlayer === n
+                      ? 'border-[#C89B3C] bg-[#C89B3C]/20 text-[#F0E6D2]'
+                      : 'border-slate-700 bg-[#070B14] text-slate-400'
+                  } ${isHost ? 'cursor-pointer' : ''}`}
+                >
+                  {n}
+                </button>
+              ))}
             </div>
           </div>
 

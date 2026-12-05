@@ -22,14 +22,6 @@ import { expandTeamPlayers } from '../../shared/worldsTeams.js';
 import { RoleIcon } from './RoleIcon.js';
 import { TeamBadge } from './TeamBadge.js';
 
-function ratingColor(rating: number): string {
-  if (rating >= 94) return 'text-amber-300 bg-amber-500/20 border-amber-400/50';
-  if (rating >= 89) return 'text-[#0AC8B9] bg-[#0AC8B9]/15 border-[#0AC8B9]/45';
-  if (rating >= 84) return 'text-emerald-300 bg-emerald-500/15 border-emerald-400/40';
-  if (rating >= 78) return 'text-slate-200 bg-slate-700/40 border-slate-600';
-  return 'text-rose-300 bg-rose-500/15 border-rose-500/40';
-}
-
 export function DraftView({
   state,
   myPlayerId,
@@ -62,7 +54,6 @@ export function DraftView({
 
   const offerTeams = me ? getTeamsByIds(me.currentOfferIds) : [];
   const evalPreview = me ? evaluateRoster(me.roster) : null;
-  const blind = state.settings.blindRatings;
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
@@ -102,11 +93,6 @@ export function DraftView({
             <span className="text-xs font-tech uppercase tracking-wider text-slate-400">
               {isSnake ? 'Snake Steal Draft' : 'Simultaneous Draft'}
             </span>
-            {blind && (
-              <span className="text-[11px] font-tech px-2 py-0.5 rounded bg-[#0AC8B9]/15 text-[#0AC8B9] border border-[#0AC8B9]/30">
-                Blind Ratings
-              </span>
-            )}
           </div>
 
           <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F0E6D2]">
@@ -172,12 +158,7 @@ export function DraftView({
                       <span className="text-slate-500 font-tech w-8">{r}</span>
                       {p ? (
                         <span className="text-[#F0E6D2] truncate flex-1 text-right">
-                          {p.year} {p.name}{' '}
-                          {!blind && (
-                            <span className="text-[#C89B3C] font-bold">
-                              ({p.rating})
-                            </span>
-                          )}
+                          {p.year} {p.name}
                         </span>
                       ) : (
                         <span className="text-slate-600 italic">Open</span>
@@ -317,15 +298,9 @@ export function DraftView({
                           </div>
                         </div>
 
-                        <div
-                          className={`px-2.5 py-1 rounded-lg border font-tech font-bold text-xs shrink-0 ${
-                            blind
-                              ? 'text-slate-300 bg-slate-800 border-slate-600'
-                              : ratingColor(card.rating)
-                          }`}
-                        >
-                          {blind ? '???' : card.rating}
-                        </div>
+                        <span className="text-[11px] font-tech uppercase tracking-wider text-slate-500 group-hover:text-[#C89B3C] shrink-0">
+                          {validity.valid && isMyTurn ? 'Draft' : ''}
+                        </span>
                       </button>
                     );
                   })}
@@ -347,7 +322,7 @@ export function DraftView({
               </span>
             </div>
 
-            {!blind && evalPreview && Object.keys(me.roster).length > 0 && (
+            {evalPreview && evalPreview.synergies.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 text-xs font-tech">
                 {evalPreview.synergies.map((s) => (
                   <span
@@ -355,12 +330,9 @@ export function DraftView({
                     title={s.detail}
                     className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
                   >
-                    {s.label} (+{s.bonus})
+                    {s.label}
                   </span>
                 ))}
-                <span className="px-2.5 py-0.5 rounded-md bg-[#C89B3C]/20 border border-[#C89B3C]/50 text-[#F0E6D2] font-bold">
-                  Projected Power: {evalPreview.totalPower} ({evalPreview.grade})
-                </span>
               </div>
             )}
           </div>
@@ -382,9 +354,6 @@ export function DraftView({
                       <RoleIcon role={role} className="w-3.5 h-3.5 text-[#C89B3C]" />
                       {ROLE_LABELS[role]}
                     </span>
-                    {card && !blind && (
-                      <span className="font-bold text-[#0AC8B9]">{card.rating}</span>
-                    )}
                   </div>
 
                   {card ? (
