@@ -182,88 +182,16 @@ export function evaluateRoster(
   const baseWeightedRating =
     weightTotal > 0 ? Number((weightedSum / weightTotal).toFixed(1)) : 0;
 
+  // Additional disparity penalty when a weak link lags 8+ points behind team average
+  for (const card of cards) {
+    const gap = baseWeightedRating - card.rating;
+    if (gap > 8) {
+      weakLinkPenalty += (gap - 8) * 0.15;
+    }
+  }
+
   const synergies: SynergyBonus[] = [];
-
-  // 1. Same Team & Year Teammate Pairs
-  const byTeamId = new Map<string, PlayerCard[]>();
-  for (const card of cards) {
-    const list = byTeamId.get(card.teamId) ?? [];
-    list.push(card);
-    byTeamId.set(card.teamId, list);
-  }
-  let teammatePairs = 0;
-  const teammateTags: string[] = [];
-  for (const [, members] of byTeamId.entries()) {
-    if (members.length >= 2) {
-      const pairs = (members.length * (members.length - 1)) / 2;
-      teammatePairs += pairs;
-      teammateTags.push(
-        `${members[0].year} ${members[0].teamTag} (${members.length})`
-      );
-    }
-  }
-  if (teammatePairs > 0) {
-    const bonus = Number(Math.min(3.6, teammatePairs * 1.1).toFixed(1));
-    synergies.push({
-      label: 'Roster Chemistry',
-      bonus,
-      detail: teammateTags.join(', '),
-    });
-  }
-
-  // 2. Region Stack
-  const regionCounts = new Map<string, number>();
-  for (const card of cards) {
-    regionCounts.set(card.region, (regionCounts.get(card.region) ?? 0) + 1);
-  }
-  let topRegion = '';
-  let topRegionCount = 0;
-  for (const [region, count] of regionCounts.entries()) {
-    if (count > topRegionCount) {
-      topRegion = region;
-      topRegionCount = count;
-    }
-  }
-  if (topRegionCount >= 5) {
-    synergies.push({
-      label: `${topRegion} Superteam`,
-      bonus: 2.2,
-      detail: `All 5 starters from ${topRegion}`,
-    });
-  } else if (topRegionCount >= 3) {
-    synergies.push({
-      label: `${topRegion} Core`,
-      bonus: 1.0,
-      detail: `${topRegionCount} ${topRegion} players`,
-    });
-  }
-
-  // 3. Championship Pedigree
-  const champCount = cards.filter((c) => c.placement === 'Champion').length;
-  if (champCount >= 3) {
-    synergies.push({
-      label: 'Champions Aura',
-      bonus: 1.0,
-      detail: `${champCount} World Champions`,
-    });
-  }
-
-  // 4. Era Chemistry
-  if (cards.length >= 3) {
-    const years = cards.map((c) => c.year);
-    const span = Math.max(...years) - Math.min(...years);
-    if (span <= 2 && cards.length === 5) {
-      synergies.push({
-        label: 'Same Meta Era',
-        bonus: 0.6,
-        detail: `${Math.min(...years)}–${Math.max(...years)} patch synergy`,
-      });
-    }
-  }
-
-  const synergyBonus = Number(
-    synergies.reduce((sum, s) => sum + s.bonus, 0).toFixed(1)
-  );
+  const synergyBonus = 0;
   const roundedCarry = Number(carryBonus.toFixed(1));
   const roundedPenalty = Number(weakLinkPenalty.toFixed(1));
 
@@ -354,25 +282,32 @@ function buildHighlight(
   rng: Rng
 ): string {
   const mvpLabel = `${mvp.year} ${mvp.name}`;
-  const loserMid = loser.roster.MID;
+  const loserOpp = loser.roster[mvp.role];
+  const oppLabel = `${loserOpp.year} ${loserOpp.name}`;
   const templates = [
     `${mvpLabel} steals Elder Dragon and wipes ${loser.name} in a decisive 34-minute teamfight!`,
     `${mvpLabel} finds a 4-man engage at Baron pit — ${winner.name} snowballs out of control.`,
-    `Massive carry diff: ${mvpLabel} outplays ${loserMid.year} ${loserMid.name} in back-to-back skirmishes!`,
+    `Massive ${mvp.role} gap: ${mvpLabel} outplays ${oppLabel} in back-to-back skirmishes for ${winner.name}!`,
     isClose
       ? `Game ${gameNum} nail-biter! ${mvpLabel} survives on 40 HP to end the Nexus race for ${winner.name}!`
-      : `Clean macro clinic led by ${mvpLabel} — ${winner.name} concedes zero outer turrets.`,
-    `${mvpLabel} delivers a highlight-reel mechanical outplay to lock Game ${gameNum} for ${winner.name}.`,
+      : `Clean macro clinic led by ${mvpLabel} over ${oppLabel} — ${winner.name} concedes zero outer turrets.`,
+    `${mvpLabel} delivers a highlight-reel mechanical outplay against ${loser.name} to lock Game ${gameNum}.`,
   ];
   return pickRandom(templates, rng);
 }
 
-function pickGameMvp(winner: CompetitorTeam, rng: Rng): PlayerCard {
+function pickGameMvp(
+  winner: CompetitorTeam,
+  laneDiffs: Record<Role, number>,
+  rng: Rng
+): PlayerCard {
   const weighted = ROLES.map((role) => {
     const card = winner.roster[role];
     const carryBias =
       role === 'MID' || role === 'BOT' ? 1.25 : role === 'JGL' ? 1.15 : 1.0;
-    const score = Math.pow(Math.max(1, card.rating - 68), 2) * carryBias;
+    const outplayBonus = Math.max(0, laneDiffs[role]) * 18;
+    const score =
+      (Math.pow(Math.max(1, card.rating - 68), 2) + outplayBonus) * carryBias;
     return { card, score };
   });
   const total = weighted.reduce((acc, item) => acc + item.score, 0);
@@ -398,16 +333,30 @@ export function simulateSeries(
   const games: SimulatedGame[] = [];
 
   const powerDelta = teamA.evaluation.totalPower - teamB.evaluation.totalPower;
-  const baseProbA = 1 / (1 + Math.exp(-powerDelta / 5.4));
 
   let trailed02A = false;
   let trailed02B = false;
 
   while (scoreA < winsNeeded && scoreB < winsNeeded) {
     const gameNumber = games.length + 1;
-    // Slight momentum / draft adaptation swing per game
-    const momentum = (scoreA - scoreB) * 0.02;
-    const gameProbA = Math.min(0.88, Math.max(0.12, baseProbA + momentum));
+
+    // Independent per-map lane-by-lane matchup simulation (pure LoLdle variance)
+    const laneDiffsA = {} as Record<Role, number>;
+    let laneSwing = 0;
+    for (const role of ROLES) {
+      const rollA = (rng() + rng() - 1) * 4.5;
+      const rollB = (rng() + rng() - 1) * 4.5;
+      const diff =
+        teamA.roster[role].rating + rollA - (teamB.roster[role].rating + rollB);
+      laneDiffsA[role] = diff;
+      laneSwing += ROLE_WEIGHTS[role] * diff;
+    }
+
+    const effectiveDelta = 0.65 * powerDelta + 0.35 * laneSwing;
+    const gameProbA = Math.min(
+      0.9,
+      Math.max(0.1, 1 / (1 + Math.exp(-effectiveDelta / 5.4)))
+    );
     const aWins = rng() < gameProbA;
 
     const winner = aWins ? teamA : teamB;
@@ -418,7 +367,12 @@ export function simulateSeries(
     if (scoreA === 0 && scoreB === 2) trailed02A = true;
     if (scoreB === 0 && scoreA === 2) trailed02B = true;
 
-    const isClose = Math.abs(powerDelta) < 3.5 || rng() < 0.35;
+    const winnerLaneDiffs = {} as Record<Role, number>;
+    for (const role of ROLES) {
+      winnerLaneDiffs[role] = aWins ? laneDiffsA[role] : -laneDiffsA[role];
+    }
+
+    const isClose = Math.abs(effectiveDelta) < 3.5 || rng() < 0.35;
     const winKills = isClose
       ? 14 + Math.floor(rng() * 11)
       : 16 + Math.floor(rng() * 10);
@@ -436,7 +390,7 @@ export function simulateSeries(
       ? (2.1 + rng() * 4.4).toFixed(1)
       : (7.5 + rng() * 6.5).toFixed(1);
 
-    const mvp = pickGameMvp(winner, rng);
+    const mvp = pickGameMvp(winner, winnerLaneDiffs, rng);
     const kdaKills = 4 + Math.floor(rng() * 6);
     const kdaDeaths = isClose ? 1 + Math.floor(rng() * 3) : Math.floor(rng() * 2);
     const kdaAssists =

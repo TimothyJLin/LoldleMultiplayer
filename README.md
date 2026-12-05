@@ -9,7 +9,7 @@ A real-time 4-player multiplayer web game inspired by **LoLdle's Worlds Mayhem**
 - **2 Multiplayer Draft Formats:**
   - **Simultaneous Seed:** All players start from the same 3 Worlds teams each round with hidden picks until everyone locks in.
   - **Snake Steal Draft:** 1-2-3-4-4-3-2-1 turn order where drafted pros are permanently locked out for the rest of the lobby.
-- **LoLdle Mechanics:** Role-weighted simulation (`MID` / `BOT` carry emphasis), Star Carry bonuses, Weak Link penalties, teammate/region/champion synergies, 3 personal rerolls, and Era/Challenge filters (`No Worlds Champions`, `2020–2025`, `2013–2019`) — with power rankings hidden so rosters aren't spoiled!
+- **LoLdle Mechanics:** Pure LoLdle-style simulation using role-weighted ratings (`MID` / `BOT` carry emphasis), Star Carry bonuses, Weak Link penalties, and map-by-map lane matchup variance — plus 3 personal rerolls and Era/Challenge filters (`No Worlds Champions`, `2020–2025`, `2013–2019`), with power rankings hidden so rosters aren't spoiled!
 - **2 Friends-Only Tournament Formats:** **Friends League** (everyone plays everyone + Bo5 Playoffs) or **Direct Playoffs** (Friend vs Friend Bo5 Bracket + 3rd Place match), with Game-by-Game playback, MVPs, upsets, reverse sweeps, Game 5 **Silver Scrapes** highlights, party chat, emotes, and Discord-ready recap export.
 
 ## Getting Started

@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Award, Check, Copy, RotateCcw, Sparkles, Trophy } from 'lucide-react';
+import { Award, Check, Copy, RotateCcw, Trophy } from 'lucide-react';
 import { ROLES, RoomState } from '../../shared/types.js';
 import {
-  evaluateRoster,
   formatShareableRecap,
   getPlacementForCompetitor,
 } from '../../shared/engine.js';
@@ -48,7 +47,6 @@ export function PodiumView({
 
   const rankedFriends = [...state.managers]
     .map((m) => {
-      const { synergies } = evaluateRoster(m.roster);
       const placement = getPlacementForCompetitor(m.id, t);
       const record = matchRecord(m.id);
       const rankScore =
@@ -61,7 +59,7 @@ export function PodiumView({
               : placement.includes('Semifinalist')
                 ? 2
                 : 1;
-      return { manager: m, synergies, placement, record, rankScore };
+      return { manager: m, placement, record, rankScore };
     })
     .sort(
       (a, b) =>
@@ -128,7 +126,7 @@ export function PodiumView({
 
       {/* Friends Final Standings */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {rankedFriends.map(({ manager, synergies, placement, record }, idx) => (
+        {rankedFriends.map(({ manager, placement, record }, idx) => (
           <div
             key={manager.id}
             className={`hextech-panel rounded-2xl p-4 space-y-3 ${
@@ -164,6 +162,7 @@ export function PodiumView({
                 return (
                   <div
                     key={role}
+                    title={card.signatureNote}
                     className="flex items-center justify-between text-xs bg-[#070B14]/80 rounded px-2.5 py-1.5"
                   >
                     <span className="text-slate-400 font-tech w-8">{role}</span>
@@ -177,20 +176,6 @@ export function PodiumView({
                 );
               })}
             </div>
-
-            {synergies.length > 0 && (
-              <div className="flex flex-wrap gap-1 pt-1">
-                {synergies.map((s) => (
-                  <span
-                    key={s.label}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] font-tech"
-                  >
-                    <Sparkles className="w-2.5 h-2.5" />
-                    {s.label}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         ))}
       </div>

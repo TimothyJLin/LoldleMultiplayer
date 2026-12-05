@@ -101,12 +101,25 @@ function testDraftRulesAndEvaluation() {
   );
   assert.ok(totalValid >= 1, 'Expected at least 1 valid pick in 3-team offer');
 
-  // Evaluate full 2025 T1 roster -> should have Roster Chemistry, LCK Superteam, Champions Aura, Era synergy
+  // Evaluate full 2025 T1 roster -> pure LoLdle weighting + star carry bonus (zero synergy multipliers)
   const fullEval = evaluateRoster(t1);
   assert.ok(fullEval.totalPower >= 93, `Expected S+ power, got ${fullEval.totalPower}`);
   assert.equal(fullEval.grade, 'S+');
-  assert.ok(fullEval.synergies.length >= 3);
-  console.log('✓ Draft rules, offer guarantees & roster evaluation passed');
+  assert.equal(fullEval.synergyBonus, 0);
+  assert.equal(fullEval.synergies.length, 0);
+
+  // Verify weak link disparity penalty triggers when a low-rated player sits 8+ below team avg
+  const weakT1 = {
+    ...t1,
+    TOP: { ...t1.TOP, rating: 74 },
+  };
+  const weakEval = evaluateRoster(weakT1);
+  assert.ok(weakEval.weakLinkPenalty > 0, 'Expected weakLinkPenalty > 0');
+  assert.ok(
+    weakEval.totalPower < fullEval.totalPower,
+    'Expected weak link to reduce totalPower'
+  );
+  console.log('✓ Draft rules, offer guarantees & pure LoLdle roster evaluation passed');
 }
 
 function testTournamentSimulation() {

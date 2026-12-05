@@ -15,7 +15,6 @@ import {
 } from '../../shared/types.js';
 import {
   checkPickValidity,
-  evaluateRoster,
   getTeamsByIds,
 } from '../../shared/engine.js';
 import { expandTeamPlayers } from '../../shared/worldsTeams.js';
@@ -53,7 +52,6 @@ export function DraftView({
     : Boolean(me && !me.hasLockedRound);
 
   const offerTeams = me ? getTeamsByIds(me.currentOfferIds) : [];
-  const evalPreview = me ? evaluateRoster(me.roster) : null;
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
@@ -321,20 +319,9 @@ export function DraftView({
                 {me.name}&apos;s Worlds Roster
               </span>
             </div>
-
-            {evalPreview && evalPreview.synergies.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-xs font-tech">
-                {evalPreview.synergies.map((s) => (
-                  <span
-                    key={s.label}
-                    title={s.detail}
-                    className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300"
-                  >
-                    {s.label}
-                  </span>
-                ))}
-              </div>
-            )}
+            <span className="text-[11px] font-tech text-slate-400">
+              {ROLES.filter((r) => Boolean(me.roster[r])).length} / 5 Roles Drafted
+            </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">

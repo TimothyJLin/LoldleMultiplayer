@@ -1,6 +1,5 @@
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Trophy } from 'lucide-react';
 import { ROLES, RoomState } from '../../shared/types.js';
-import { evaluateRoster } from '../../shared/engine.js';
 import { RoleIcon } from './RoleIcon.js';
 import { TeamBadge } from './TeamBadge.js';
 
@@ -50,7 +49,9 @@ export function RevealView({
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {state.managers.map((manager, idx) => {
-          const { synergies } = evaluateRoster(manager.roster);
+          const cards = ROLES.map((r) => manager.roster[r]).filter(Boolean);
+          const champCount = cards.filter((c) => c?.placement === 'Champion').length;
+          const regions = Array.from(new Set(cards.map((c) => c?.region).filter(Boolean)));
           return (
             <div
               key={manager.id}
@@ -82,6 +83,7 @@ export function RevealView({
                     return (
                       <div
                         key={role}
+                        title={card.signatureNote}
                         className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[#070B14]/80 border border-slate-800"
                       >
                         <div className="flex items-center gap-2 min-w-0">
@@ -113,24 +115,13 @@ export function RevealView({
                 </div>
               </div>
 
-              {/* Active Chemistry Pills (No numeric scores) */}
-              <div className="border-t border-slate-800 pt-3 flex flex-wrap gap-1.5">
-                {synergies.length > 0 ? (
-                  synergies.map((s) => (
-                    <span
-                      key={s.label}
-                      title={s.detail}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-tech"
-                    >
-                      <Sparkles className="w-2.5 h-2.5 shrink-0" />
-                      {s.label}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[11px] text-slate-500 font-tech">
-                    Mixed Era &amp; Region Squad
-                  </span>
-                )}
+              {/* Roster Era & Pedigree Context */}
+              <div className="border-t border-slate-800 pt-3 flex items-center justify-between text-[11px] font-tech text-slate-400">
+                <span className="inline-flex items-center gap-1 text-[#C89B3C]">
+                  <Trophy className="w-3 h-3" />
+                  {champCount} World Champ{champCount === 1 ? '' : 's'}
+                </span>
+                <span>{regions.join(' / ')}</span>
               </div>
             </div>
           );
